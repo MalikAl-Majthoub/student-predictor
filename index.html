@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Student Performance Predictor</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+:root{--navy:#1f2a44;--teal:#1a9e8f;--bg:#f4f6fa}
+*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--navy)}
+header{background:var(--navy);color:#fff;padding:18px 28px;border-bottom:5px solid var(--teal)}
+header h1{margin:0;font-size:24px}header p{margin:4px 0 0;opacity:.8;font-size:14px}
+.layout{display:flex;gap:18px;padding:18px;align-items:flex-start}
+aside{width:310px;flex:none;background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 4px #0002}
+main{flex:1;min-width:0}
+aside h3{margin:14px 0 6px;font-size:15px;color:var(--teal)}aside h3:first-child{margin-top:0}
+label{display:block;font-size:13px;margin:8px 0 3px}
+input[type=number],select{width:100%;padding:6px;border:1px solid #bbc;border-radius:6px}
+input[type=range]{width:100%}
+.row{display:flex;align-items:center;gap:6px;font-size:13px;margin:3px 0}
+button{background:var(--teal);color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:15px;cursor:pointer;width:100%;margin-top:10px}
+button.sec{background:#e3e8f2;color:var(--navy);margin-top:6px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.tabs{display:flex;gap:4px;margin-bottom:10px;flex-wrap:wrap}
+.tab{padding:9px 18px;background:#dfe5f1;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600;font-size:14px}
+.tab.on{background:#fff;color:var(--teal)}
+.panel{display:none;background:#fff;border-radius:0 10px 10px 10px;padding:18px;box-shadow:0 1px 4px #0002}
+.panel.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cards{display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.card{background:var(--bg);border-radius:8px;padding:10px 18px}.card b{display:block;font-size:22px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #dde;padding:5px 8px;text-align:right}
+th{background:var(--navy);color:#fff}td:first-child,th:first-child{text-align:left}
+.best{background:#c8f0d0;font-weight:700}
+.scroll{overflow:auto;max-height:340px}
+.feats{max-height:200px;overflow:auto;border:1px solid #dde;border-radius:6px;padding:4px 8px}
+.msg{padding:12px;background:#fff7e0;border-radius:8px;margin:8px 0;font-size:14px}
+#bar{height:8px;background:#dde;border-radius:4px;overflow:hidden;margin-top:8px;display:none}#bar div{height:100%;width:0;background:var(--teal);transition:width .2s}
+.pform{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+@media(max-width:900px){.layout{flex-direction:column}aside{width:100%}.grid2{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header><h1>Student Academic Performance Prediction</h1>
+<p>Upload a CSV, adjust settings, train regression models in your browser and explore the results. Data never leaves your computer.</p></header>
+<div class="layout">
+<aside>
+<h3>1. Data</h3>
+<input type="file" id="file" accept=".csv">
+<button class="sec" id="demoBtn">Load demo data (synthetic)</button>
+<label>Target column</label><select id="target"></select>
+<label>Feature columns</label><div class="feats" id="feats"></div>
+<h3>2. Settings</h3>
+<label>Test size: <span id="tsV">0.20</span></label><input type="range" id="ts" min="0.1" max="0.5" step="0.05" value="0.2">
+<label>Random seed</label><input type="number" id="seed" value="42">
+<label>Cross-validation folds: <span id="cvV">5</span></label><input type="range" id="cv" min="3" max="10" step="1" value="5">
+<label>Polynomial degree: <span id="degV">2</span></label><input type="range" id="deg" min="2" max="4" step="1" value="2">
+<div class="row"><input type="checkbox" id="inter" checked><span>Polynomial: include numeric interactions</span></div>
+<label>Polynomial ridge penalty</label><input type="number" id="polyL" value="10" min="0" step="1">
+<label>Ridge alpha</label><input type="number" id="ra" value="10" min="0" step="any">
+<label>Lasso alpha</label><input type="number" id="la" value="0.05" min="0" step="any">
+<div class="row"><input type="checkbox" id="auto"><span>Auto-tune Ridge/Lasso alpha (validation)</span></div>
+<label>Models</label>
+<div class="row"><input type="checkbox" class="mdl" value="Linear" checked>Linear</div>
+<div class="row"><input type="checkbox" class="mdl" value="Polynomial" checked>Polynomial</div>
+<div class="row"><input type="checkbox" class="mdl" value="Ridge" checked>Ridge</div>
+<div class="row"><input type="checkbox" class="mdl" value="Lasso" checked>Lasso</div>
+<button id="train" disabled>Train models</button>
+<div id="bar"><div></div></div>
+</aside>
+<main>
+<div class="tabs"><div class="tab on" data-t="p1">Data explorer</div><div class="tab" data-t="p2">Training</div><div class="tab" data-t="p3">Results</div><div class="tab" data-t="p4">Predict</div></div>
+<div class="panel on" id="p1"><div class="msg">Upload a CSV (for example the Kaggle "Student Performance Factors" file) or load the demo data.</div></div>
+<div class="panel" id="p2"><div class="msg">Choose settings and press <b>Train models</b>.</div></div>
+<div class="panel" id="p3"><div class="msg">Train models first.</div></div>
+<div class="panel" id="p4"><div class="msg">Train models first.</div></div>
+</main></div>
+<script>
+// ---------- utilities ----------
+const $=id=>document.getElementById(id);
+function rng(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296}}
+function shuffle(a,r){for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function parseCSV(t){const rows=[];let row=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c=='"')q=true;else if(c==','){row.push(f);f=''}
+  else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;row.push(f);f='';if(row.length>1||row[0]!=='')rows.push(row);row=[]}
+  else f+=c}
+ if(f!==''||row.length){row.push(f);rows.push(row)}
+ const h=rows[0].map(s=>s.trim());return{cols:h,rows:rows.slice(1).filter(r=>r.length==h.length)}}
+const median=a=>{const s=a.filter(v=>v!=null&&!isNaN(v)).sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0};
+const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+function mode(a){const m={};let b=null,bc=0;a.forEach(v=>{if(v==null||v==='')return;m[v]=(m[v]||0)+1;if(m[v]>bc){bc=m[v];b=v}});return b}
+// linear algebra
+function solve(A,b){const n=b.length;const M=A.map((r,i)=>[...r,b[i]]);
+ for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(M[r][i])>Math.abs(M[p][i]))p=r;
+  [M[i],M[p]]=[M[p],M[i]];const d=M[i][i]||1e-12;
+  for(let r=i+1;r<n;r++){const f=M[r][i]/d;if(f)for(let c=i;c<=n;c++)M[r][c]-=f*M[i][c]}}
+ const x=new Array(n).fill(0);
+ for(let i=n-1;i>=0;i--){let s=M[i][n];for(let c=i+1;c<n;c++)s-=M[i][c]*x[c];x[i]=s/(M[i][i]||1e-12)}return x}
+function ridgeFit(X,y,lam){const n=X.length,p=X[0].length;const A=Array.from({length:p},()=>new Float64Array(p)),b=new Float64Array(p);
+ for(let k=0;k<n;k++){const r=X[k],yk=y[k];for(let i=0;i<p;i++){const v=r[i];if(v===0)continue;b[i]+=v*yk;const Ai=A[i];for(let j=i;j<p;j++)Ai[j]+=v*r[j]}}
+ for(let i=0;i<p;i++){for(let j=0;j<i;j++)A[i][j]=A[j][i];A[i][i]+=lam+1e-8}
+ return solve(A.map(r=>Array.from(r)),Array.from(b))}
+function lassoFit(X,y,al){const n=X.length,p=X[0].length;let w=new Array(p).fill(0);const res=Array.from(y);
+ const sq=new Array(p).fill(0);for(let j=0;j<p;j++){let s=0;for(let k=0;k<n;k++)s+=X[k][j]*X[k][j];sq[j]=s/n||1e-12}
+ for(let it=0;it<300;it++){let maxd=0;
+  for(let j=0;j<p;j++){let rho=0;for(let k=0;k<n;k++)rho+=X[k][j]*res[k];rho=rho/n+sq[j]*w[j];
+   const nw=Math.sign(rho)*Math.max(Math.abs(rho)-al,0)/sq[j];const d=nw-w[j];
+   if(d!==0){for(let k=0;k<n;k++)res[k]-=d*X[k][j];w[j]=nw;maxd=Math.max(maxd,Math.abs(d))}}
+  if(maxd<1e-6)break}
+ return w}
+const dot=(r,w)=>{let s=0;for(let i=0;i<w.length;i++)s+=r[i]*w[i];return s};
+function metrics(y,p){const n=y.length;let a=0,s=0;const m=mean(y);let t=0;
+ for(let i=0;i<n;i++){const e=y[i]-p[i];a+=Math.abs(e);s+=e*e;t+=(y[i]-m)**2}
+ return{MAE:a/n,MSE:s/n,RMSE:Math.sqrt(s/n),R2:1-s/(t||1)}}
+// ---------- state ----------
+let D=null,R=null;
+function setData(parsed){
+ const{cols,rows}=parsed;const types={},data={};
+ cols.forEach((c,j)=>{const raw=rows.map(r=>r[j].trim());
+  const nums=raw.map(v=>v===''?null:Number(v));const ok=nums.filter(v=>v!=null&&!isNaN(v)).length,ne=raw.filter(v=>v!=='').length;
+  if(ne>0&&ok/ne>0.95){types[c]='num';data[c]=nums.map(v=>(v==null||isNaN(v))?null:v)}
+  else{types[c]='cat';data[c]=raw.map(v=>v===''?null:v)}});
+ D={cols,types,data,n:rows.length};
+ const numc=cols.filter(c=>types[c]=='num');
+ $('target').innerHTML=numc.map(c=>`<option>${c}</option>`).join('');
+ $('target').value=numc.includes('Exam_Score')?'Exam_Score':numc[numc.length-1];
+ drawFeats();$('train').disabled=false;R=null;
+ ['p2','p3','p4'].forEach((id,i)=>$(id).innerHTML='<div class="msg">'+(i==0?'Choose settings and press <b>Train models</b>.':'Train models first.')+'</div>');
+ drawExplorer()}
+function drawFeats(){const t=$('target').value;
+ $('feats').innerHTML=D.cols.filter(c=>c!=t).map(c=>`<div class="row"><input type="checkbox" class="ft" value="${c}" checked>${c} <small>(${D.types[c]})</small></div>`).join('')}
+$('target').onchange=()=>{drawFeats();drawExplorer()};
+const sel=()=>[...document.querySelectorAll('.ft:checked')].map(e=>e.value);
+// ---------- explorer ----------
+function drawExplorer(){
+ const miss=D.cols.reduce((s,c)=>s+D.data[c].filter(v=>v==null).length,0);
+ const numc=D.cols.filter(c=>D.types[c]=='num'),catc=D.cols.filter(c=>D.types[c]=='cat'&&new Set(D.data[c]).size<=10);
+ const head=`<tr>${D.cols.map(c=>`<th>${c}</th>`).join('')}</tr>`;
+ const body=Array.from({length:Math.min(30,D.n)},(_,i)=>`<tr>${D.cols.map(c=>`<td>${D.data[c][i]??''}</td>`).join('')}</tr>`).join('');
+ const opt=a=>a.map(c=>`<option>${c}</option>`).join('');
+ $('p1').innerHTML=`<div class="cards"><div class="card">Rows<b>${D.n.toLocaleString()}</b></div><div class="card">Columns<b>${D.cols.length}</b></div><div class="card">Missing cells<b>${miss}</b></div></div>
+ <div class="scroll"><table>${head}${body}</table></div>
+ <div class="grid2" style="margin-top:14px"><div><label>Histogram of</label><select id="hc">${opt(numc)}</select><div id="ch1"></div></div>
+ <div><label>Scatter X (vs target)</label><select id="sx">${opt(numc)}</select><label>Colour by</label><select id="sc"><option>None</option>${opt(catc)}</select><div id="ch2"></div></div></div>
+ <div id="ch3"></div>${catc.length?`<label>Score by category</label><select id="bc">${opt(catc)}</select><div id="ch4"></div>`:''}`;
+ const t=$('target').value;
+ const h=()=>Plotly.newPlot('ch1',[{x:D.data[$('hc').value],type:'histogram',marker:{color:'#1a9e8f'}}],{margin:{t:20},height:320},{responsive:true});
+ const s=()=>{const x=$('sx').value,c=$('sc').value;const traces=[];
+  if(c=='None')traces.push({x:D.data[x],y:D.data[t],mode:'markers',type:'scattergl',marker:{opacity:.5,color:'#1a9e8f'}});
+  else{[...new Set(D.data[c])].forEach(g=>{const idx=D.data[c].map((v,i)=>v===g?i:-1).filter(i=>i>=0);
+   traces.push({name:String(g),x:idx.map(i=>D.data[x][i]),y:idx.map(i=>D.data[t][i]),mode:'markers',type:'scattergl',marker:{opacity:.5}})})}
+  Plotly.newPlot('ch2',traces,{margin:{t:20},height:320,xaxis:{title:x},yaxis:{title:t}},{responsive:true})};
+ h();s();$('hc').onchange=h;$('sx').onchange=s;$('sc').onchange=s;
+ if(numc.length>1){const Z=numc.map(a=>numc.map(b=>corr(D.data[a],D.data[b])));
+  Plotly.newPlot('ch3',[{z:Z,x:numc,y:numc,type:'heatmap',colorscale:'RdBu',reversescale:true,zmin:-1,zmax:1,text:Z.map(r=>r.map(v=>v.toFixed(2))),texttemplate:'%{text}'}],{title:'Correlation heatmap',height:420},{responsive:true})}
+ if(catc.length){const b=()=>{const c=$('bc').value;const tr=[...new Set(D.data[c])].filter(v=>v!=null).map(g=>({type:'box',name:String(g),y:D.data[t].filter((_,i)=>D.data[c][i]===g)}));
+  Plotly.newPlot('ch4',tr,{height:340,margin:{t:20},yaxis:{title:t}},{responsive:true})};b();$('bc').onchange=b}}
+function corr(a,b){const p=[];for(let i=0;i<a.length;i++)if(a[i]!=null&&b[i]!=null)p.push([a[i],b[i]]);
+ const ma=mean(p.map(x=>x[0])),mb=mean(p.map(x=>x[1]));let s=0,sa=0,sb=0;p.forEach(([x,y])=>{s+=(x-ma)*(y-mb);sa+=(x-ma)**2;sb+=(y-mb)**2});return s/Math.sqrt(sa*sb||1)}
+// ---------- preprocessing ----------
+function fitPrep(idx,feats){const spec={num:[],cat:[]};
+ feats.forEach(f=>{const v=idx.map(i=>D.data[f][i]);
+  if(D.types[f]=='num'){const med=median(v);const f2=v.map(x=>x==null?med:x);const m=mean(f2),sd=Math.sqrt(mean(f2.map(x=>(x-m)**2)))||1;spec.num.push({f,med,m,sd})}
+  else{const md=mode(v);const lv=[...new Set(v.map(x=>x==null?md:x))].sort();spec.cat.push({f,md,lv:lv.slice(1)})}});
+ spec.names=[...spec.num.map(s=>s.f),...spec.cat.flatMap(s=>s.lv.map(l=>s.f+'='+l))];return spec}
+function rowVec(get,spec){const v=[];
+ spec.num.forEach(s=>{const x=get(s.f);v.push(((x==null||isNaN(x)?s.med:x)-s.m)/s.sd)});
+ spec.cat.forEach(s=>{let x=get(s.f);if(x==null||x==='')x=s.md;s.lv.forEach(l=>v.push(x===l?1:0))});return v}
+function polyExpand(v,nn,deg,inter){const o=v.slice();
+ for(let d=2;d<=deg;d++)for(let i=0;i<nn;i++)o.push(v[i]**d);
+ if(inter)for(let i=0;i<nn;i++)for(let j=i+1;j<nn;j++)o.push(v[i]*v[j]);return o}
+function polyNames(names,nn,deg,inter){const o=names.slice();
+ for(let d=2;d<=deg;d++)for(let i=0;i<nn;i++)o.push(names[i]+'^'+d);
+ if(inter)for(let i=0;i<nn;i++)for(let j=i+1;j<nn;j++)o.push(names[i]+'×'+names[j]);return o}
+// ---------- model definition ----------
+function fitModel(name,Xtr,ytr,st,alpha){
+ const ym=mean(ytr);const yc=ytr.map(v=>v-ym);let X=Xtr,tf=v=>v,nn=st.nNum;
+ if(name=='Polynomial'){X=Xtr.map(r=>polyExpand(r,nn,st.deg,st.inter));tf=v=>polyExpand(v,nn,st.deg,st.inter)}
+ const sc=name=='Polynomial'?stdCols(X):null;if(sc)X=X.map(r=>r.map((v,j)=>(v-sc.m[j])/sc.s[j]));
+ let w;if(name=='Linear')w=ridgeFit(X,yc,1e-6);
+ else if(name=='Polynomial')w=ridgeFit(X,yc,st.polyL);
+ else if(name=='Ridge')w=ridgeFit(X,yc,alpha);else w=lassoFit(X,yc,alpha);
+ return{name,w,ym,predict:v=>{let z=tf(v);if(sc)z=z.map((x,j)=>(x-sc.m[j])/sc.s[j]);return dot(z,w)+ym}}}
+function stdCols(X){const p=X[0].length,m=new Array(p).fill(0),s=new Array(p).fill(0);
+ X.forEach(r=>r.forEach((v,j)=>m[j]+=v));for(let j=0;j<p;j++)m[j]/=X.length;
+ X.forEach(r=>r.forEach((v,j)=>s[j]+=(v-m[j])**2));for(let j=0;j<p;j++)s[j]=Math.sqrt(s[j]/X.length)||1;return{m,s}}
+function tune(name,Xtr,ytr,st,grid){let best=grid[0],bs=-Infinity;const n=Xtr.length,cut=Math.floor(n*.8);
+ const a=Xtr.slice(0,cut),b=Xtr.slice(cut),ya=ytr.slice(0,cut),yb=ytr.slice(cut);
+ grid.forEach(al=>{const m=fitModel(name,a,ya,st,al);const r=metrics(yb,b.map(v=>m.predict(v))).R2;if(r>bs){bs=r;best=al}});return best}
+const tick=()=>new Promise(r=>setTimeout(r,20));
+// ---------- training ----------
+$('train').onclick=async()=>{
+ const feats=sel(),t=$('target').value,models=[...document.querySelectorAll('.mdl:checked')].map(e=>e.value);
+ if(!feats.length||!models.length){alert('Select at least one feature and one model.');return}
+ $('train').disabled=true;$('bar').style.display='block';const bar=$('bar').firstElementChild;
+ const rows=[];for(let i=0;i<D.n;i++)if(D.data[t][i]!=null)rows.push(i);
+ const r=rng(+$('seed').value||42);shuffle(rows,r);
+ const nt=Math.round(rows.length*+$('ts').value),te=rows.slice(0,nt),tr=rows.slice(nt);
+ const spec=fitPrep(tr,feats);
+ const mk=idx=>idx.map(i=>rowVec(f=>D.data[f][i],spec));
+ const Xtr=mk(tr),Xte=mk(te),ytr=tr.map(i=>D.data[t][i]),yte=te.map(i=>D.data[t][i]);
+ const st={nNum:spec.num.length,deg:+$('deg').value,inter:$('inter').checked,polyL:+$('polyL').value};
+ const folds=+$('cv').value,out={};let k=0;
+ for(const name of models){
+  await tick();let alpha=name=='Ridge'?+$('ra').value:+$('la').value;
+  if($('auto').checked&&name=='Ridge')alpha=tune(name,Xtr,ytr,st,[0.001,0.01,0.1,1,10,30,100,300,1000]);
+  if($('auto').checked&&name=='Lasso')alpha=tune(name,Xtr,ytr,st,[0.0005,0.002,0.01,0.03,0.1,0.3,1]);
+  const m=fitModel(name,Xtr,ytr,st,alpha);
+  const pte=Xte.map(v=>m.predict(v)),ptr=Xtr.map(v=>m.predict(v));
+  const me=metrics(yte,pte),mt=metrics(ytr,ptr);
+  const cvs=[];const fs=Math.floor(Xtr.length/folds);
+  for(let f=0;f<folds;f++){const a=f*fs,b=f==folds-1?Xtr.length:a+fs;
+   const xa=[...Xtr.slice(0,a),...Xtr.slice(b)],ya=[...ytr.slice(0,a),...ytr.slice(b)];
+   const mm=fitModel(name,xa,ya,st,alpha);cvs.push(metrics(ytr.slice(a,b),Xtr.slice(a,b).map(v=>mm.predict(v))).R2);
+   bar.style.width=((k+(f+1)/folds)/models.length*100)+'%';await tick()}
+  const cm=mean(cvs),cs=Math.sqrt(mean(cvs.map(x=>(x-cm)**2)));
+  out[name]={m,pte,alpha,row:{Model:name,MAE:me.MAE,MSE:me.MSE,RMSE:me.RMSE,'R2 test':me.R2,'R2 train':mt.R2,'CV R2':cm,'CV std':cs,Alpha:(name=='Ridge'||name=='Lasso')?alpha:NaN}};k++}
+ R={out,yte,feats,t,spec,st};$('train').disabled=false;setTimeout(()=>{$('bar').style.display='none';bar.style.width='0'},600);
+ drawTrain();drawResults();drawPredict();document.querySelector('[data-t=p2]').click()};
+function drawTrain(){const rows=Object.values(R.out).map(o=>o.row);const keys=['MAE','MSE','RMSE','R2 test','R2 train','CV R2','CV std','Alpha'];
+ const bestMin=k=>Math.min(...rows.map(r=>r[k])),bestMax=k=>Math.max(...rows.map(r=>r['R2 test']));
+ const bm={MAE:bestMin('MAE'),MSE:bestMin('MSE'),RMSE:bestMin('RMSE'),'R2 test':bestMax()};
+ $('p2').innerHTML=`<h3>Metrics (test set)</h3><table><tr><th>Model</th>${keys.map(k=>`<th>${k}</th>`).join('')}</tr>
+ ${rows.map(r=>`<tr><td>${r.Model}</td>${keys.map(k=>`<td class="${bm[k]===r[k]?'best':''}">${isNaN(r[k])?'-':r[k].toFixed(4)}</td>`).join('')}</tr>`).join('')}</table>
+ <label>Chart metric</label><select id="mm">${['MAE','RMSE','R2 test','R2 train','CV R2'].map(k=>`<option>${k}</option>`).join('')}</select><div id="ch5"></div>
+ <button class="sec" id="dl" style="width:auto">Download metrics CSV</button>`;
+ const c=()=>{const k=$('mm').value;Plotly.newPlot('ch5',[{x:rows.map(r=>r.Model),y:rows.map(r=>r[k]),type:'bar',text:rows.map(r=>r[k].toFixed(3)),textposition:'auto',marker:{color:['#1a9e8f','#1f2a44','#e08a1e','#8a5fd0']}}],{height:340,yaxis:{title:k}},{responsive:true})};
+ c();$('mm').onchange=c;
+ $('dl').onclick=()=>{const csv=['Model,'+keys.join(','),...rows.map(r=>r.Model+','+keys.map(k=>r[k]).join(','))].join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='metrics.csv';a.click()}}
+function drawResults(){const names=Object.keys(R.out);
+ $('p3').innerHTML=`<label>Model</label><select id="rm">${names.map(n=>`<option>${n}</option>`).join('')}</select>
+ <div class="grid2"><div id="r1"></div><div id="r2"></div></div><div id="r3"></div><div id="r4h"></div><div id="r4"></div>`;
+ const f=()=>{const n=$('rm').value,o=R.out[n],y=R.yte,p=o.pte,res=y.map((v,i)=>v-p[i]);
+  const lo=Math.min(...y,...p),hi=Math.max(...y,...p);
+  Plotly.newPlot('r1',[{x:y,y:p,mode:'markers',type:'scattergl',name:'Students',marker:{opacity:.5,color:'#1a9e8f'}},{x:[lo,hi],y:[lo,hi],mode:'lines',name:'Perfect',line:{dash:'dash',color:'#1f2a44'}}],{title:'Actual vs predicted',xaxis:{title:'Actual'},yaxis:{title:'Predicted'},height:380},{responsive:true});
+  Plotly.newPlot('r2',[{x:p,y:res,mode:'markers',type:'scattergl',marker:{opacity:.5,color:'#e08a1e'}}],{title:'Residuals',xaxis:{title:'Predicted'},yaxis:{title:'Residual'},height:380,shapes:[{type:'line',x0:lo,x1:hi,y0:0,y1:0,line:{dash:'dash'}}]},{responsive:true});
+  Plotly.newPlot('r3',[{x:res,type:'histogram',marker:{color:'#8a5fd0'}}],{title:'Residual distribution',height:300},{responsive:true});
+  if(n=='Polynomial'){$('r4h').innerHTML='<div class="msg">Coefficients are shown for Linear, Ridge and Lasso (polynomial terms are hard to read).</div>';$('r4').innerHTML=''}
+  else{const nm=R.spec.names,w=o.m.w;const ord=w.map((v,i)=>i).sort((a,b)=>Math.abs(w[b])-Math.abs(w[a]));
+   $('r4h').innerHTML=`<label>Top features: <span id="tnv">15</span></label><input type="range" id="tn" min="5" max="${Math.min(40,nm.length)}" value="${Math.min(15,nm.length)}">`+(n=='Lasso'?`<div class="msg">Features set to zero by Lasso: ${w.filter(v=>Math.abs(v)<1e-9).length} of ${w.length}</div>`:'');
+   const d=()=>{const k=+$('tn').value;$('tnv').textContent=k;const ix=ord.slice(0,k).reverse();
+    Plotly.newPlot('r4',[{x:ix.map(i=>w[i]),y:ix.map(i=>nm[i]),type:'bar',orientation:'h',marker:{color:ix.map(i=>w[i]>=0?'#1a9e8f':'#d04a4a')}}],{title:n+': most influential features (standardized)',height:120+k*22,margin:{l:220}},{responsive:true})};d();$('tn').oninput=d}};
+ f();$('rm').onchange=f}
+function drawPredict(){const names=Object.keys(R.out);
+ const inp=R.spec.num.map(s=>`<div><label>${s.f}</label><input type="number" step="any" class="pi" data-f="${s.f}" value="${s.med}"></div>`).join('')+
+  R.spec.cat.map(s=>{const all=[...new Set(D.data[s.f].filter(v=>v!=null))].sort();return`<div><label>${s.f}</label><select class="pi" data-f="${s.f}">${all.map(v=>`<option ${v===s.md?'selected':''}>${v}</option>`).join('')}</select></div>`}).join('');
+ $('p4').innerHTML=`<label>Model</label><select id="pm">${names.map(n=>`<option>${n}</option>`).join('')}</select><div class="pform">${inp}</div>
+ <div class="cards" style="margin-top:14px"><div class="card">Predicted ${R.t}<b id="pv">-</b></div></div>`;
+ const u=()=>{const o={};document.querySelectorAll('.pi').forEach(e=>o[e.dataset.f]=e.tagName=='SELECT'?e.value:parseFloat(e.value));
+  const v=rowVec(f=>o[f],R.spec);$('pv').textContent=R.out[$('pm').value].m.predict(v).toFixed(1)};
+ document.querySelectorAll('.pi,#pm').forEach(e=>e.oninput=u);u()}
+// ---------- misc ui ----------
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tab,.panel').forEach(e=>e.classList.remove('on'));t.classList.add('on');$(t.dataset.t).classList.add('on');window.dispatchEvent(new Event('resize'))});
+[['ts','tsV'],['cv','cvV'],['deg','degV']].forEach(([a,b])=>$(a).oninput=()=>$(b).textContent=$(a).value);
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>setData(parseCSV(r.result));r.readAsText(f)};
+$('demoBtn').onclick=()=>{const r=rng(7),g=()=>{let s=0;for(let i=0;i<6;i++)s+=r();return s-3};const lv=['Low','Medium','High'];
+ const cols=['Hours_Studied','Attendance','Previous_Scores','Sleep_Hours','Tutoring_Sessions','Motivation_Level','Parental_Involvement','Access_to_Resources','Exam_Score'];const rows=[];
+ for(let i=0;i<1500;i++){const h=Math.round(20+g()*7),a=Math.min(100,Math.max(60,Math.round(80+g()*10))),p=Math.round(75+g()*14),s=Math.round(7+g()*1.5),t=Math.floor(r()*5);
+  const m=Math.floor(r()*3),pi=Math.floor(r()*3),ar=Math.floor(r()*3);
+  const sc=Math.round(45+0.29*h+0.19*a+0.05*p+0.5*t+1.2*m+1.4*pi+1.0*ar+g()*1.3);rows.push([h,a,p,s,t,lv[m],lv[pi],lv[ar],sc].map(String))}
+ setData({cols,rows})};
+</script></body></html>
